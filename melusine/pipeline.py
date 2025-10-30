@@ -145,6 +145,8 @@ class MelusinePipeline(Pipeline):
 
     @classmethod
     def flatten_pipeline_config(cls, conf: dict[str, Any]) -> dict[str, Any]:
+
+        return conf
         """
         Flatten nested Melusine Pipelines.
 
@@ -160,16 +162,14 @@ class MelusinePipeline(Pipeline):
         _: Dict[str, Any]
             Flattened conf.
         """
-        new_conf: list[Any] = list()
+        conf[cls.STEPS_KEY] = new_conf
         for step in conf[cls.STEPS_KEY]:
             if step.get(cls.OBJ_CLASS, "") == cls.__name__:
                 subpipeline_conf = cls.flatten_pipeline_config(step["parameters"])
                 new_conf.extend(subpipeline_conf[cls.STEPS_KEY])
             else:
                 new_conf.append(step)
-        conf[cls.STEPS_KEY] = new_conf
-
-        return conf
+        new_conf: list[Any] = list()
 
     @classmethod
     def from_config(
