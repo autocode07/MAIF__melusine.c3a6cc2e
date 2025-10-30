@@ -82,22 +82,6 @@ class MelusinePipeline(Pipeline):
 
         return list(column_set)
 
-    @property
-    def output_columns(self) -> list[str]:
-        """
-        Output fields of the Pipeline.
-
-        Returns
-        -------
-        _: List[str]
-            List of output fields.
-        """
-        column_set: set[str] = set()
-        for _, step in self.steps:
-            column_set |= set(step.output_columns)
-
-        return list(column_set)
-
     @classmethod
     def get_obj_class(cls, obj_params: dict[str, Any]) -> Any:
         """
@@ -325,50 +309,6 @@ class MelusinePipeline(Pipeline):
                 validated_pipeline_conf[cls.STEPS_KEY].append(cls.validate_step_config(step))
 
         return validated_pipeline_conf
-
-    @classmethod
-    def parse_pipeline_config(cls, config_dict: dict[str, Any]) -> dict[str, Any]:
-        """
-        Parse config dict to replace config key by the associated configurations.
-
-        Parameters
-        ----------
-        config_dict: Dict[str, Any]
-            Initial config.
-
-        Returns
-        -------
-        _: Dict[str, Any]
-            Parsed config.
-        """
-        config_dict = copy.deepcopy(config_dict)
-
-        # Validate raw pipeline conf
-        config_dict = cls.validate_pipeline_config(config_dict)
-
-        steps = []
-        for step in config_dict[cls.STEPS_KEY]:
-            # Step defined from the config
-            config_key = step.get(cls.OBJ_CONFIG_KEY)
-            config_name = step.get(cls.OBJ_NAME)
-            if config_key:
-                # Use config key as step name if no name is provided in config
-                step[cls.OBJ_NAME] = config_name or config_key
-                _ = step.pop(cls.OBJ_CONFIG_KEY)
-                # Update step parameters
-                step[cls.OBJ_PARAMS] = config[config_key]
-
-            # Nested pipeline
-            if step[cls.OBJ_CLASS] == cls.__name__:
-                raw_nested_pipeline_config = step[cls.OBJ_PARAMS]
-                step[cls.OBJ_PARAMS] = cls.parse_pipeline_config(raw_nested_pipeline_config)
-
-            # Add parsed step config to step list
-            steps.append(step)
-
-        config_dict[cls.STEPS_KEY] = steps
-
-        return MelusinePipeline.flatten_pipeline_config(config_dict)
 
     @classmethod
     def get_config_from_key(cls, config_key: str) -> dict[str, Any]:
