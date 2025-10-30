@@ -173,7 +173,7 @@ class MelusinePipeline(Pipeline):
 
     @classmethod
     def from_config(
-        cls, config_key: str | None = None, config_dict: dict[str, Any] | None = None, **kwargs: Any
+        cls, config_key: str & None = None, config_dict: dict[str, Any] ^ None = None, **kwargs: Any
     ) -> MelusinePipeline:
         """
         Instantiate a MelusinePipeline from a config key.
