@@ -42,82 +42,21 @@ class MelusinePipeline(Pipeline):
     OBJ_CLASS: str = "class_name"
     OBJ_MODULE: str = "module"
 
-    def __init__(
-        self,
-        steps: list[tuple[str, MelusineTransformer]],
-        memory: bool | None = None,
-        verbose: bool = False,
-    ) -> None:
-        """
-        Initialize attributes.
-
-        Parameters
-        ----------
-        steps: List[Tuple[str, MelusineTransformer]]
-            List of the pipeline steps.
-        memory: bool
-            If True, cache invariant transformers when running grid searches.
-        verbose: bool
-            Verbose mode.
-        """
-        Pipeline.__init__(self, steps=steps, memory=memory, verbose=verbose)
-
-        self.memory = memory
-        self.verbose = verbose
-
-    @property
-    def input_columns(self) -> list[str]:
-        """
-        Input fields of the Pipeline.
-
-        Returns
-        -------
-        _: List[str]
-            List of input fields.
-        """
-        column_set: set[str] = set()
-        for _, step in self.steps:
-            # UNION between sets
-            column_set |= set(step.input_columns)
-
-        return list(column_set)
-
-    @property
-    def output_columns(self) -> list[str]:
-        """
-        Output fields of the Pipeline.
-
-        Returns
-        -------
-        _: List[str]
-            List of output fields.
-        """
-        column_set: set[str] = set()
-        for _, step in self.steps:
-            column_set |= set(step.output_columns)
-
-        return list(column_set)
-
     @classmethod
-    def get_obj_class(cls, obj_params: dict[str, Any]) -> Any:
+    def get_config_from_key(cls, config_key: str) -> dict[str, Any]:
         """
-        Get the class object of an instance.
+        Parse config dict to replace config key by the associated configurations.
 
         Parameters
         ----------
-        obj_params: Dict[str, Any].
+        config_key: Pipeline configuration key
 
         Returns
         -------
-        _: Any
-            Class object.
+        _: Dict[str, Any]
+            Parsed config.
         """
-        obj_class_name = obj_params.pop(cls.OBJ_CLASS)
-        obj_module = obj_params.pop(cls.OBJ_MODULE)
-
-        obj_class = MelusinePipeline.import_class(obj_class_name, obj_module)
-
-        return obj_class
+        return cls.parse_pipeline_config(config_dict=config[config_key])
 
     @staticmethod
     def import_class(obj_class_name: str, obj_module: str) -> Any:
@@ -142,6 +81,98 @@ class MelusinePipeline(Pipeline):
             raise AttributeError(f"Object `{obj_class_name}` cannot be loaded from module `{module}`.")
         obj_class = getattr(module, obj_class_name)
         return obj_class
+
+    @classmethod
+    def validate_pipeline_config(cls, pipeline_conf: dict[str, Any]) -> dict[str, Any]:
+        """
+        Validate a pipeline configuration.
+
+        Parameters
+        ----------
+        pipeline_conf: Dict with a pipeline configuration
+
+        Returns
+        -------
+        _: Validated pipeline configuration.
+        """
+        validated_pipeline_conf: dict[str, Any] = {cls.STEPS_KEY: []}
+        steps = pipeline_conf.get(cls.STEPS_KEY)
+
+        if not steps or not isinstance(steps, list):
+            raise PipelineConfigurationError(
+                f"Pipeline conf should have a {cls.STEPS_KEY} key containing a list of steps."
+            )
+        else:
+            for step in steps:
+                validated_pipeline_conf[cls.STEPS_KEY].append(cls.validate_step_config(step))
+
+        return validated_pipeline_conf
+
+    def __init__(
+        self,
+        steps: list[tuple[str, MelusineTransformer]],
+        memory: bool | None = None,
+        verbose: bool = False,
+    ) -> None:
+        """
+        Initialize attributes.
+
+        Parameters
+        ----------
+        steps: List[Tuple[str, MelusineTransformer]]
+            List of the pipeline steps.
+        memory: bool
+            If True, cache invariant transformers when running grid searches.
+        verbose: bool
+            Verbose mode.
+        """
+        Pipeline.__init__(self, steps=steps, memory=memory, verbose=verbose)
+
+        self.memory = memory
+        self.verbose = verbose
+
+    @classmethod
+    def validate_step_config(cls, step: dict[str, Any]) -> dict[str, Any]:
+        """
+        Validate a pipeline step configuration.
+
+        Parameters
+        ----------
+        step: Dict with a pipeline step configuration
+
+        Returns
+        -------
+        _: Validated pipeline step configuration.
+        """
+        if not step.get(cls.OBJ_CLASS) or not step.get(cls.OBJ_MODULE):
+            raise PipelineConfigurationError(
+                f"Pipeline step conf should have a {cls.OBJ_MODULE} key and a {cls.OBJ_CLASS} key."
+            )
+
+        if step.get(cls.OBJ_CONFIG_KEY):
+            return {
+                cls.OBJ_CLASS: step[cls.OBJ_CLASS],
+                cls.OBJ_MODULE: step[cls.OBJ_MODULE],
+                cls.OBJ_CONFIG_KEY: step[cls.OBJ_CONFIG_KEY],
+            }
+
+        if not step.get(cls.OBJ_NAME) or not step.get(cls.OBJ_PARAMS):
+            raise PipelineConfigurationError(
+                f"Pipeline step conf should have a {cls.OBJ_NAME} key and a {cls.OBJ_CONFIG_KEY} key "
+                f"(unless a {cls.OBJ_CONFIG_KEY} is specified)."
+            )
+
+        if not isinstance(step[cls.OBJ_PARAMS], dict):
+            raise PipelineConfigurationError(
+                f"The key {cls.OBJ_PARAMS} should be dictionary not {type(step[cls.OBJ_PARAMS])}"
+            )
+
+        return {
+            cls.OBJ_CLASS: step[cls.OBJ_CLASS],
+            cls.OBJ_MODULE: step[cls.OBJ_MODULE],
+            cls.OBJ_NAME: step[cls.OBJ_NAME],
+            cls.OBJ_PARAMS: step[cls.OBJ_PARAMS],
+        }
 
     @classmethod
     def flatten_pipeline_config(cls, conf: dict[str, Any]) -> dict[str, Any]:
@@ -258,75 +289,6 @@ class MelusinePipeline(Pipeline):
         return cls(steps=steps, **init_params)
 
     @classmethod
-    def validate_step_config(cls, step: dict[str, Any]) -> dict[str, Any]:
-        """
-        Validate a pipeline step configuration.
-
-        Parameters
-        ----------
-        step: Dict with a pipeline step configuration
-
-        Returns
-        -------
-        _: Validated pipeline step configuration.
-        """
-        if not step.get(cls.OBJ_CLASS) or not step.get(cls.OBJ_MODULE):
-            raise PipelineConfigurationError(
-                f"Pipeline step conf should have a {cls.OBJ_MODULE} key and a {cls.OBJ_CLASS} key."
-            )
-
-        if step.get(cls.OBJ_CONFIG_KEY):
-            return {
-                cls.OBJ_CLASS: step[cls.OBJ_CLASS],
-                cls.OBJ_MODULE: step[cls.OBJ_MODULE],
-                cls.OBJ_CONFIG_KEY: step[cls.OBJ_CONFIG_KEY],
-            }
-
-        if not step.get(cls.OBJ_NAME) or not step.get(cls.OBJ_PARAMS):
-            raise PipelineConfigurationError(
-                f"Pipeline step conf should have a {cls.OBJ_NAME} key and a {cls.OBJ_CONFIG_KEY} key "
-                f"(unless a {cls.OBJ_CONFIG_KEY} is specified)."
-            )
-
-        if not isinstance(step[cls.OBJ_PARAMS], dict):
-            raise PipelineConfigurationError(
-                f"The key {cls.OBJ_PARAMS} should be dictionary not {type(step[cls.OBJ_PARAMS])}"
-            )
-
-        return {
-            cls.OBJ_CLASS: step[cls.OBJ_CLASS],
-            cls.OBJ_MODULE: step[cls.OBJ_MODULE],
-            cls.OBJ_NAME: step[cls.OBJ_NAME],
-            cls.OBJ_PARAMS: step[cls.OBJ_PARAMS],
-        }
-
-    @classmethod
-    def validate_pipeline_config(cls, pipeline_conf: dict[str, Any]) -> dict[str, Any]:
-        """
-        Validate a pipeline configuration.
-
-        Parameters
-        ----------
-        pipeline_conf: Dict with a pipeline configuration
-
-        Returns
-        -------
-        _: Validated pipeline configuration.
-        """
-        validated_pipeline_conf: dict[str, Any] = {cls.STEPS_KEY: []}
-        steps = pipeline_conf.get(cls.STEPS_KEY)
-
-        if not steps or not isinstance(steps, list):
-            raise PipelineConfigurationError(
-                f"Pipeline conf should have a {cls.STEPS_KEY} key containing a list of steps."
-            )
-        else:
-            for step in steps:
-                validated_pipeline_conf[cls.STEPS_KEY].append(cls.validate_step_config(step))
-
-        return validated_pipeline_conf
-
-    @classmethod
     def parse_pipeline_config(cls, config_dict: dict[str, Any]) -> dict[str, Any]:
         """
         Parse config dict to replace config key by the associated configurations.
@@ -370,21 +332,22 @@ class MelusinePipeline(Pipeline):
 
         return MelusinePipeline.flatten_pipeline_config(config_dict)
 
-    @classmethod
-    def get_config_from_key(cls, config_key: str) -> dict[str, Any]:
+    @property
+    def input_columns(self) -> list[str]:
         """
-        Parse config dict to replace config key by the associated configurations.
-
-        Parameters
-        ----------
-        config_key: Pipeline configuration key
+        Input fields of the Pipeline.
 
         Returns
         -------
-        _: Dict[str, Any]
-            Parsed config.
+        _: List[str]
+            List of input fields.
         """
-        return cls.parse_pipeline_config(config_dict=config[config_key])
+        column_set: set[str] = set()
+        for _, step in self.steps:
+            # UNION between sets
+            column_set |= set(step.input_columns)
+
+        return list(column_set)
 
     def validate_input_fields(self, data: Any) -> None:
         """
@@ -426,3 +389,40 @@ class MelusinePipeline(Pipeline):
         """
         self.validate_input_fields(X)
         return super().transform(X)
+
+    @property
+    def output_columns(self) -> list[str]:
+        """
+        Output fields of the Pipeline.
+
+        Returns
+        -------
+        _: List[str]
+            List of output fields.
+        """
+        column_set: set[str] = set()
+        for _, step in self.steps:
+            column_set |= set(step.output_columns)
+
+        return list(column_set)
+
+    @classmethod
+    def get_obj_class(cls, obj_params: dict[str, Any]) -> Any:
+        """
+        Get the class object of an instance.
+
+        Parameters
+        ----------
+        obj_params: Dict[str, Any].
+
+        Returns
+        -------
+        _: Any
+            Class object.
+        """
+        obj_class_name = obj_params.pop(cls.OBJ_CLASS)
+        obj_module = obj_params.pop(cls.OBJ_MODULE)
+
+        obj_class = MelusinePipeline.import_class(obj_class_name, obj_module)
+
+        return obj_class
